@@ -33,6 +33,9 @@ CATALOGO = [
     ("vendas.registar", "Comercial", "Registar vendas", False, False),
     ("vendas.ver_todas", "Comercial", "Ver as vendas de todos os vendedores", False, False),
     ("vendas.anular", "Comercial", "Anular vendas", False, False),
+    ("fotos.gerir", "Site público", "Carregar e remover fotos das viaturas", False, True),
+    ("pedidos.ver", "Site público", "Ver e tratar os pedidos de contacto do site", True, False),
+    ("site.gerir", "Site público", "Gerir imagens, textos e contactos do site", False, False),
 ]
 CHAVES = [c[0] for c in CATALOGO]
 PADRAO = {models.VENDEDOR: {c[0]: c[3] for c in CATALOGO}, models.STOCK: {c[0]: c[4] for c in CATALOGO}}

@@ -73,6 +73,8 @@ class Viatura(Base):
                           order_by="CustoViatura.data")
     propostas = relationship("Proposta", back_populates="viatura")
     venda = relationship("Venda", back_populates="viatura", uselist=False)
+    fotos = relationship("FotoViatura", cascade="all, delete-orphan", order_by="FotoViatura.ordem",
+                         passive_deletes=True)
 
     @property
     def custos_extras(self) -> float:
@@ -157,3 +159,61 @@ class Venda(Base):
     viatura = relationship("Viatura", back_populates="venda")
     cliente = relationship("Cliente")
     vendedor = relationship("Usuario")
+
+
+# ---------- Site público ----------
+
+SECOES_IMAGEM = ("hero", "marcas", "empresa", "intermediacao", "compramos", "contactos")
+
+
+class ConfigSite(Base):
+    """Textos e contactos do site público (nome do stand, telefone, WhatsApp, textos das páginas…)."""
+    __tablename__ = "site_config"
+
+    chave = Column(String, primary_key=True)
+    valor = Column(String, nullable=True)
+
+
+class ImagemSite(Base):
+    """Imagem de uma secção do site público (banner da página inicial, logótipos das marcas, páginas…),
+    guardada no Cloudinary (ou num endereço externo)."""
+    __tablename__ = "site_imagens"
+
+    id = Column(String, primary_key=True, default=generate_uuid)
+    secao = Column(String, nullable=False, index=True)
+    titulo = Column(String, nullable=True)
+    url = Column(String, nullable=False)
+    public_id = Column(String, nullable=True)   # id no Cloudinary (para apagar)
+    ligacao = Column(String, nullable=True)     # ex.: logótipo de marca → pesquisa dessa marca
+    ordem = Column(Integer, default=0)
+    ativo = Column(Boolean, default=True)
+    data_criacao = Column(DateTime, default=agora)
+
+
+class FotoViatura(Base):
+    __tablename__ = "fotos_viatura"
+
+    id = Column(String, primary_key=True, default=generate_uuid)
+    viatura_id = Column(String, ForeignKey("viaturas.id", ondelete="CASCADE"), nullable=False, index=True)
+    url = Column(String, nullable=False)
+    public_id = Column(String, nullable=True)
+    ordem = Column(Integer, default=0)
+    data_criacao = Column(DateTime, default=agora)
+
+
+class PedidoContacto(Base):
+    """Mensagem enviada pelo site: contacto geral, interesse numa viatura, «compramos o seu carro» ou intermediação."""
+    __tablename__ = "pedidos_contacto"
+
+    id = Column(String, primary_key=True, default=generate_uuid)
+    tipo = Column(String, nullable=False, default="contacto")   # contacto | viatura | compramos | intermediacao
+    nome = Column(String, nullable=False)
+    telefone = Column(String, nullable=True)
+    email = Column(String, nullable=True)
+    mensagem = Column(String, nullable=True)
+    viatura_id = Column(String, ForeignKey("viaturas.id", ondelete="SET NULL"), nullable=True)
+    dados_viatura = Column(String, nullable=True)   # «compramos»: marca, modelo, ano, km do carro do cliente
+    tratado = Column(Boolean, default=False)
+    data = Column(DateTime, default=agora)
+
+    viatura = relationship("Viatura")

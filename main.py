@@ -7,7 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 import database, models, permissoes  # noqa: F401  (permissoes regista a tabela permissoes_perfil)
 from seed import seed
-from routers import auth_router, viaturas, clientes, propostas, vendas, utilizadores, dashboard, matriz
+from routers import auth_router, viaturas, clientes, propostas, vendas, utilizadores, dashboard, matriz, publico, site
 
 
 @asynccontextmanager
@@ -53,6 +53,8 @@ app.include_router(vendas.router)
 app.include_router(utilizadores.router)
 app.include_router(matriz.router)
 app.include_router(dashboard.router)
+app.include_router(publico.router)
+app.include_router(site.router)
 
 
 @app.get("/", tags=["root"])

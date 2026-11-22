@@ -23,6 +23,7 @@ def viatura(v: models.Viatura, a: Acesso, com_custos: bool = False) -> dict:
         "chassis": v.chassis, "cor": v.cor, "combustivel": v.combustivel, "transmissao": v.transmissao,
         "quilometragem": v.quilometragem, "estado": v.estado, "data_entrada": _iso(v.data_entrada),
         "observacoes": v.observacoes, "data_criacao": _iso(v.data_criacao),
+        "fotos": [{"id": f.id, "url": f.url} for f in v.fotos],
     }
     if a.tem("viaturas.ver_compra"):
         d.update(preco_compra=_num(v.preco_compra), custos_extras=v.custos_extras, custo_total=v.custo_total)
@@ -68,3 +69,10 @@ def venda(vd: models.Venda, a: Acesso) -> dict:
         d["custo_total"] = vd.viatura.custo_total
         d["lucro"] = float(vd.preco_venda) - vd.viatura.custo_total
     return d
+
+
+def viatura_publica(v: models.Viatura) -> dict:
+    """O que o site público mostra: nunca a matrícula, o chassis, o preço de compra, os custos nem a margem."""
+    return {"id": v.id, "marca": v.marca, "modelo": v.modelo, "ano": v.ano, "cor": v.cor, "combustivel": v.combustivel,
+            "transmissao": v.transmissao, "quilometragem": v.quilometragem, "estado": v.estado,
+            "preco_venda": _num(v.preco_venda), "fotos": [f.url for f in v.fotos]}

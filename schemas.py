@@ -151,3 +151,42 @@ class VendaCreate(BaseModel):
     forma_pagamento: FormaPagamento
     observacoes: Optional[str] = None
     data: Optional[datetime] = None
+
+
+# ---------- Site público ----------
+
+class ConfigSiteIn(BaseModel):
+    """Só as chaves enviadas são alteradas."""
+    valores: dict[str, Optional[str]]
+
+
+class ImagemIn(BaseModel):
+    secao: Literal["hero", "marcas", "empresa", "intermediacao", "compramos", "contactos"]
+    url: str = Field(min_length=8)
+    public_id: Optional[str] = None
+    titulo: Optional[str] = None
+    ligacao: Optional[str] = None
+    ordem: int = 0
+    ativo: bool = True
+
+
+class ImagemUpdate(BaseModel):
+    titulo: Optional[str] = None
+    ligacao: Optional[str] = None
+    ordem: Optional[int] = None
+    ativo: Optional[bool] = None
+
+
+class FotoIn(BaseModel):
+    url: str = Field(min_length=8)
+    public_id: Optional[str] = None
+
+
+class PedidoIn(BaseModel):
+    tipo: Literal["contacto", "viatura", "compramos", "intermediacao"] = "contacto"
+    nome: str = Field(min_length=2, max_length=120)
+    telefone: Optional[str] = Field(None, max_length=40)
+    email: Optional[EmailStr] = None
+    mensagem: Optional[str] = Field(None, max_length=2000)
+    viatura_id: Optional[str] = None
+    dados_viatura: Optional[str] = Field(None, max_length=500)
