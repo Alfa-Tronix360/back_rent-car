@@ -104,5 +104,29 @@ with TestClient(main.app) as c:
     eu = c.get("/auth/profile", headers=adm).json()["id"]
     ok(c.delete(f"/utilizadores/{eu}", headers=adm).status_code == 409, "admin não se elimina a si próprio")
 
+    # --- matriz de permissões
+    perms_ven = c.get("/auth/profile", headers=ven).json()["permissoes"]
+    ok("propostas.registar" in perms_ven and "viaturas.ver_compra" not in perms_ven, "perfil devolve as permissões do vendedor")
+    ok(c.get("/permissoes", headers=ven).status_code == 403, "só o admin vê a matriz")
+    m = c.get("/permissoes", headers=adm).json()
+    ok(len(m["catalogo"]) >= 10 and m["perfis"]["stock"]["viaturas.ver_compra"] is True, "matriz com catálogo e valores por omissão")
+    # dar ao stock o preço de venda → passa a vê-lo; tirar → deixa de ver
+    ok(c.put("/permissoes", headers=adm, json={"perfil": "stock", "chave": "viaturas.ver_venda", "permitido": True}).status_code == 200, "admin liga uma permissão")
+    ok(all("preco_venda" in v for v in c.get("/viaturas", headers=stk).json()), "stock passa a ver o preço de venda")
+    c.put("/permissoes", headers=adm, json={"perfil": "stock", "chave": "viaturas.ver_venda", "permitido": False})
+    ok(all("preco_venda" not in v for v in c.get("/viaturas", headers=stk).json()), "stock deixa de ver o preço de venda")
+    # deixar o vendedor fechar vendas
+    ok(c.post("/vendas", headers=ven, json={"viatura_id": nova, "cliente_id": cli, "forma_pagamento": "Numerário"}).status_code == 403, "vendedor sem permissão não vende")
+    c.put("/permissoes", headers=adm, json={"perfil": "vendedor", "chave": "vendas.registar", "permitido": True})
+    r = c.post("/vendas", headers=ven, json={"viatura_id": nova, "cliente_id": cli, "forma_pagamento": "Numerário"})
+    ok(r.status_code == 201 and "lucro" not in r.json(), "vendedor com permissão vende (sem ver o lucro)")
+    # tirar ao vendedor o registo de clientes
+    c.put("/permissoes", headers=adm, json={"perfil": "vendedor", "chave": "clientes.gerir", "permitido": False})
+    ok(c.post("/clientes", headers=ven, json={"nome": "Sem permissão"}).status_code == 403, "vendedor sem «clientes.gerir» não regista clientes")
+    ok(c.get("/clientes", headers=ven).status_code == 200, "mas continua a ver a lista para as propostas")
+    ok(c.put("/permissoes", headers=adm, json={"perfil": "admin", "chave": "clientes.gerir", "permitido": False}).status_code == 422, "o administrador não se configura")
+    r = c.post("/permissoes/repor", headers=adm).json()
+    ok(r["perfis"]["vendedor"]["clientes.gerir"] is True and r["perfis"]["vendedor"]["vendas.registar"] is False, "repor volta aos valores por omissão")
+
 print("\n%d falha(s)" % len(falhas))
 sys.exit(1 if falhas else 0)

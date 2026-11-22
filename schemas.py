@@ -25,10 +25,20 @@ class UsuarioOut(BaseModel):
     ativo: bool
 
 
+class UsuarioComPermissoes(UsuarioOut):
+    permissoes: list[str] = []
+
+
 class TokenOut(BaseModel):
     access_token: str
     token_type: str = "bearer"
-    usuario: UsuarioOut
+    usuario: UsuarioComPermissoes
+
+
+class PermissaoIn(BaseModel):
+    perfil: Literal["vendedor", "stock"]
+    chave: str
+    permitido: bool
 
 
 # ---------- Utilizadores (só administrador) ----------

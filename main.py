@@ -5,9 +5,9 @@ import os
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-import database, models
+import database, models, permissoes  # noqa: F401  (permissoes regista a tabela permissoes_perfil)
 from seed import seed
-from routers import auth_router, viaturas, clientes, propostas, vendas, utilizadores, dashboard
+from routers import auth_router, viaturas, clientes, propostas, vendas, utilizadores, dashboard, matriz
 
 
 @asynccontextmanager
@@ -51,6 +51,7 @@ app.include_router(clientes.router)
 app.include_router(propostas.router)
 app.include_router(vendas.router)
 app.include_router(utilizadores.router)
+app.include_router(matriz.router)
 app.include_router(dashboard.router)
 
 

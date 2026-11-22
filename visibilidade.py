@@ -1,10 +1,12 @@
-"""O que cada perfil pode ver. As restrições aplicam-se aqui, na API — não basta esconder colunas no ecrã.
+"""O que cada utilizador pode ver, conforme as suas permissões (matriz em `permissoes.py`).
+As restrições aplicam-se aqui, na API — não basta esconder colunas no ecrã.
 
-- Administrador: tudo (preço de compra, custos, preço de venda, margem).
-- Vendedor: só viaturas disponíveis com o preço de venda; nunca o preço de compra, os custos nem a margem.
-- Gestor de stock: preço de compra e custos (que regista); nunca o preço de venda, a margem nem as vendas.
+- viaturas.ver_compra → preço de compra, custos extras e custo total
+- viaturas.ver_venda  → preço de venda
+- viaturas.ver_margem → margem da viatura e lucro de cada venda
 """
 import models
+from permissoes import Acesso
 
 _iso = lambda d: d.isoformat() if d else None  # noqa: E731
 _num = lambda v: float(v) if v is not None else None  # noqa: E731
@@ -15,20 +17,20 @@ def custo(c: models.CustoViatura) -> dict:
             "valor": _num(c.valor), "data": _iso(c.data)}
 
 
-def viatura(v: models.Viatura, perfil: str, com_custos: bool = False) -> dict:
+def viatura(v: models.Viatura, a: Acesso, com_custos: bool = False) -> dict:
     d = {
         "id": v.id, "marca": v.marca, "modelo": v.modelo, "ano": v.ano, "matricula": v.matricula,
         "chassis": v.chassis, "cor": v.cor, "combustivel": v.combustivel, "transmissao": v.transmissao,
         "quilometragem": v.quilometragem, "estado": v.estado, "data_entrada": _iso(v.data_entrada),
         "observacoes": v.observacoes, "data_criacao": _iso(v.data_criacao),
     }
-    if perfil in (models.ADMIN, models.STOCK):
+    if a.tem("viaturas.ver_compra"):
         d.update(preco_compra=_num(v.preco_compra), custos_extras=v.custos_extras, custo_total=v.custo_total)
         if com_custos:
             d["custos"] = [custo(c) for c in v.custos]
-    if perfil in (models.ADMIN, models.VENDEDOR):
+    if a.tem("viaturas.ver_venda", "viaturas.definir_venda"):
         d["preco_venda"] = _num(v.preco_venda)
-    if perfil == models.ADMIN:
+    if a.tem("viaturas.ver_margem"):
         d["margem"] = v.margem
     return d
 
@@ -55,13 +57,13 @@ def proposta(p: models.Proposta) -> dict:
             "viatura": _resumo_viatura(p.viatura), "cliente": _resumo_cliente(p.cliente)}
 
 
-def venda(vd: models.Venda, perfil: str) -> dict:
+def venda(vd: models.Venda, a: Acesso) -> dict:
     d = {"id": vd.id, "numero": vd.numero, "viatura_id": vd.viatura_id, "cliente_id": vd.cliente_id,
          "vendedor_id": vd.vendedor_id, "vendedor": vd.vendedor.nome if vd.vendedor else None,
          "proposta_id": vd.proposta_id, "preco_venda": _num(vd.preco_venda), "forma_pagamento": vd.forma_pagamento,
          "observacoes": vd.observacoes, "data": _iso(vd.data),
          "viatura": _resumo_viatura(vd.viatura), "cliente": _resumo_cliente(vd.cliente)}
-    if perfil == models.ADMIN and vd.viatura is not None:
+    if a.tem("viaturas.ver_margem") and vd.viatura is not None:
         # Lucro real da venda: o preço por que foi vendida menos o que a viatura custou.
         d["custo_total"] = vd.viatura.custo_total
         d["lucro"] = float(vd.preco_venda) - vd.viatura.custo_total

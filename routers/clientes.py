@@ -7,15 +7,17 @@ from sqlalchemy.orm import Session
 import database
 import models
 import schemas
-from auth import exige
+from permissoes import Acesso, requer
 
 router = APIRouter(prefix="/clientes", tags=["clientes"])
 
-comercial = exige(models.ADMIN, models.VENDEDOR)   # o gestor de stock não trabalha com clientes
+# Para ver a lista basta trabalhar com propostas ou vendas; para registar é preciso «clientes.gerir».
+ver_clientes = requer("clientes.gerir", "propostas.registar", "vendas.registar")
+gerir = requer("clientes.gerir")
 
 
 @router.get("", response_model=list[schemas.ClienteOut])
-def listar(q: Optional[str] = None, db: Session = Depends(database.get_db), _user: models.Usuario = Depends(comercial)):
+def listar(q: Optional[str] = None, db: Session = Depends(database.get_db), _a: Acesso = Depends(ver_clientes)):
     query = db.query(models.Cliente)
     if q:
         termo = f"%{q}%"
@@ -25,7 +27,7 @@ def listar(q: Optional[str] = None, db: Session = Depends(database.get_db), _use
 
 
 @router.get("/{id}", response_model=schemas.ClienteOut)
-def obter(id: str, db: Session = Depends(database.get_db), _user: models.Usuario = Depends(comercial)):
+def obter(id: str, db: Session = Depends(database.get_db), _a: Acesso = Depends(ver_clientes)):
     cliente = db.query(models.Cliente).filter(models.Cliente.id == id).first()
     if not cliente:
         raise HTTPException(status_code=404, detail="Cliente não encontrado.")
@@ -33,7 +35,7 @@ def obter(id: str, db: Session = Depends(database.get_db), _user: models.Usuario
 
 
 @router.post("", response_model=schemas.ClienteOut, status_code=201)
-def criar(payload: schemas.ClienteCreate, db: Session = Depends(database.get_db), _user: models.Usuario = Depends(comercial)):
+def criar(payload: schemas.ClienteCreate, db: Session = Depends(database.get_db), _a: Acesso = Depends(gerir)):
     cliente = models.Cliente(**payload.model_dump())
     db.add(cliente)
     db.commit()
@@ -43,7 +45,7 @@ def criar(payload: schemas.ClienteCreate, db: Session = Depends(database.get_db)
 
 @router.put("/{id}", response_model=schemas.ClienteOut)
 def atualizar(id: str, payload: schemas.ClienteUpdate, db: Session = Depends(database.get_db),
-              _user: models.Usuario = Depends(comercial)):
+              _a: Acesso = Depends(gerir)):
     cliente = db.query(models.Cliente).filter(models.Cliente.id == id).first()
     if not cliente:
         raise HTTPException(status_code=404, detail="Cliente não encontrado.")
@@ -55,7 +57,7 @@ def atualizar(id: str, payload: schemas.ClienteUpdate, db: Session = Depends(dat
 
 
 @router.delete("/{id}")
-def eliminar(id: str, db: Session = Depends(database.get_db), _user: models.Usuario = Depends(exige(models.ADMIN))):
+def eliminar(id: str, db: Session = Depends(database.get_db), _a: Acesso = Depends(requer("clientes.eliminar"))):
     cliente = db.query(models.Cliente).filter(models.Cliente.id == id).first()
     if not cliente:
         raise HTTPException(status_code=404, detail="Cliente não encontrado.")
