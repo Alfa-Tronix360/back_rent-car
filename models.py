@@ -1,7 +1,14 @@
+"""Modelos do Stand Automóvel: compra, preparação e venda de viaturas.
+
+As tabelas novas (viaturas, custos_viatura, propostas, vendas) são criadas no arranque com create_all; as
+tabelas antigas do aluguer (veiculos, alugueres, pagamentos) ficam na base de dados mas deixam de ser usadas.
+"""
 import uuid
 from datetime import datetime, timezone
-from sqlalchemy import Column, String, Integer, Float, ForeignKey, DateTime, Boolean
+
+from sqlalchemy import Boolean, Column, DateTime, ForeignKey, Integer, Numeric, String
 from sqlalchemy.orm import relationship
+
 from database import Base
 
 
@@ -13,6 +20,22 @@ def agora():
     return datetime.now(timezone.utc)
 
 
+# Perfis de acesso
+ADMIN, VENDEDOR, STOCK = "admin", "vendedor", "stock"
+PERFIS = (ADMIN, VENDEDOR, STOCK)
+
+# Ciclo de vida de uma viatura no stand
+ESTADOS_VIATURA = ("Em Trânsito", "Em Preparação", "Disponível", "Reservado", "Vendido")
+# Estados que o Operacional/Gestor de Stock pode atribuir (Reservado e Vendido vêm das propostas e vendas)
+ESTADOS_STOCK = ("Em Trânsito", "Em Preparação", "Disponível")
+
+TIPOS_CUSTO = ("Desalfandegamento", "Transporte", "Reparação", "Manutenção", "Documentação", "Outro")
+FORMAS_PAGAMENTO = ("Numerário", "Transferência bancária", "Multicaixa / TPA", "Cheque", "Financiamento")
+ESTADOS_PROPOSTA = ("Pendente", "Aceite", "Recusada", "Convertida")
+
+Dinheiro = Numeric(14, 2)
+
+
 class Usuario(Base):
     __tablename__ = "usuarios"
 
@@ -20,32 +43,70 @@ class Usuario(Base):
     nome = Column(String, nullable=False)
     email = Column(String, unique=True, index=True, nullable=False)
     hashed_password = Column(String, nullable=False)
-    perfil = Column(String, nullable=False, default="funcionario")  # admin | funcionario
+    perfil = Column(String, nullable=False, default=VENDEDOR)  # admin | vendedor | stock
     ativo = Column(Boolean, default=True)
     data_criacao = Column(DateTime, default=agora)
 
 
-class Veiculo(Base):
-    __tablename__ = "veiculos"
+class Viatura(Base):
+    __tablename__ = "viaturas"
 
     id = Column(String, primary_key=True, default=generate_uuid)
-    matricula = Column(String, unique=True, index=True, nullable=False)
     marca = Column(String, nullable=False)
     modelo = Column(String, nullable=False)
     ano = Column(Integer, nullable=True)
-    categoria = Column(String, nullable=True)  # Económico, Sedan, SUV, Pickup, Van
-    combustivel = Column(String, nullable=True)  # Gasolina, Diesel, Elétrico, Híbrido
-    transmissao = Column(String, nullable=True)  # Manual, Automática
-    lugares = Column(Integer, default=5)
-    preco_dia = Column(Float, nullable=False, default=0)
-    estado = Column(String, default="Disponível")  # Disponível, Alugado, Manutenção
-    imagem_url = Column(String, nullable=True)
+    matricula = Column(String, nullable=True, index=True)   # pode ainda não ter (viatura em trânsito)
+    chassis = Column(String, nullable=True, index=True)     # VIN
+    cor = Column(String, nullable=True)
+    combustivel = Column(String, nullable=True)
+    transmissao = Column(String, nullable=True)
+    quilometragem = Column(Integer, nullable=True)
+    preco_compra = Column(Dinheiro, nullable=False, default=0)
+    preco_venda = Column(Dinheiro, nullable=True)            # definido pelo administrador
+    estado = Column(String, nullable=False, default="Em Trânsito")
+    data_entrada = Column(DateTime, default=agora)
+    observacoes = Column(String, nullable=True)
+    registado_por_id = Column(String, ForeignKey("usuarios.id"), nullable=True)
     data_criacao = Column(DateTime, default=agora)
 
-    alugueres = relationship("Aluguer", back_populates="veiculo")
+    custos = relationship("CustoViatura", back_populates="viatura", cascade="all, delete-orphan",
+                          order_by="CustoViatura.data")
+    propostas = relationship("Proposta", back_populates="viatura")
+    venda = relationship("Venda", back_populates="viatura", uselist=False)
+
+    @property
+    def custos_extras(self) -> float:
+        return float(sum((c.valor or 0) for c in self.custos))
+
+    @property
+    def custo_total(self) -> float:
+        return float(self.preco_compra or 0) + self.custos_extras
+
+    @property
+    def margem(self) -> float | None:
+        """Preço de Venda − (Preço de Compra + Custos Extras). Sem preço de venda ainda não há margem."""
+        if self.preco_venda is None:
+            return None
+        return float(self.preco_venda) - self.custo_total
+
+
+class CustoViatura(Base):
+    __tablename__ = "custos_viatura"
+
+    id = Column(String, primary_key=True, default=generate_uuid)
+    viatura_id = Column(String, ForeignKey("viaturas.id"), nullable=False, index=True)
+    tipo = Column(String, nullable=False, default="Outro")
+    descricao = Column(String, nullable=True)
+    valor = Column(Dinheiro, nullable=False, default=0)
+    data = Column(DateTime, default=agora)
+    registado_por_id = Column(String, ForeignKey("usuarios.id"), nullable=True)
+    data_criacao = Column(DateTime, default=agora)
+
+    viatura = relationship("Viatura", back_populates="custos")
 
 
 class Cliente(Base):
+    """Comprador. As colunas da carta de condução vêm do rent-a-car e já não são usadas."""
     __tablename__ = "clientes"
 
     id = Column(String, primary_key=True, default=generate_uuid)
@@ -58,39 +119,41 @@ class Cliente(Base):
     validade_carta = Column(String, nullable=True)
     data_criacao = Column(DateTime, default=agora)
 
-    alugueres = relationship("Aluguer", back_populates="cliente")
 
-
-class Aluguer(Base):
-    __tablename__ = "alugueres"
+class Proposta(Base):
+    """Proposta de compra feita por um cliente, registada pelo vendedor."""
+    __tablename__ = "propostas"
 
     id = Column(String, primary_key=True, default=generate_uuid)
     numero = Column(String, nullable=True)
-    cliente_id = Column(String, ForeignKey("clientes.id"), nullable=False)
-    veiculo_id = Column(String, ForeignKey("veiculos.id"), nullable=False)
-    data_inicio = Column(DateTime, nullable=False)
-    data_fim = Column(DateTime, nullable=False)
-    valor_diaria = Column(Float, default=0)
-    dias = Column(Integer, default=1)
-    total = Column(Float, default=0)
-    estado = Column(String, default="Reservado")  # Reservado, Ativo, Concluído, Cancelado
+    viatura_id = Column(String, ForeignKey("viaturas.id"), nullable=False, index=True)
+    cliente_id = Column(String, ForeignKey("clientes.id"), nullable=False, index=True)
+    vendedor_id = Column(String, ForeignKey("usuarios.id"), nullable=True)
+    valor_proposto = Column(Dinheiro, nullable=False, default=0)
+    forma_pagamento = Column(String, nullable=True)
+    estado = Column(String, nullable=False, default="Pendente")
     observacoes = Column(String, nullable=True)
-    data_criacao = Column(DateTime, default=agora)
+    data = Column(DateTime, default=agora)
 
-    cliente = relationship("Cliente", back_populates="alugueres")
-    veiculo = relationship("Veiculo", back_populates="alugueres")
-    pagamentos = relationship("Pagamento", back_populates="aluguer", cascade="all, delete-orphan")
+    viatura = relationship("Viatura", back_populates="propostas")
+    cliente = relationship("Cliente")
+    vendedor = relationship("Usuario")
 
 
-class Pagamento(Base):
-    __tablename__ = "pagamentos"
+class Venda(Base):
+    __tablename__ = "vendas"
 
     id = Column(String, primary_key=True, default=generate_uuid)
-    aluguer_id = Column(String, ForeignKey("alugueres.id"), nullable=False)
-    valor = Column(Float, nullable=False, default=0)
-    metodo = Column(String, nullable=True)  # Numerário, Transferência, Multicaixa, Cartão
-    estado = Column(String, default="Pago")  # Pago, Pendente
+    numero = Column(String, nullable=True, unique=True)
+    viatura_id = Column(String, ForeignKey("viaturas.id"), nullable=False, unique=True)
+    cliente_id = Column(String, ForeignKey("clientes.id"), nullable=False, index=True)
+    vendedor_id = Column(String, ForeignKey("usuarios.id"), nullable=True)
+    proposta_id = Column(String, ForeignKey("propostas.id"), nullable=True)
+    preco_venda = Column(Dinheiro, nullable=False)
+    forma_pagamento = Column(String, nullable=False)
+    observacoes = Column(String, nullable=True)
     data = Column(DateTime, default=agora)
-    data_criacao = Column(DateTime, default=agora)
 
-    aluguer = relationship("Aluguer", back_populates="pagamentos")
+    viatura = relationship("Viatura", back_populates="venda")
+    cliente = relationship("Cliente")
+    vendedor = relationship("Usuario")

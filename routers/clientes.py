@@ -1,35 +1,31 @@
 from typing import Optional
+
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
-import database, models, schemas
-from auth import get_current_user
+
+import database
+import models
+import schemas
+from auth import exige
 
 router = APIRouter(prefix="/clientes", tags=["clientes"])
 
+comercial = exige(models.ADMIN, models.VENDEDOR)   # o gestor de stock não trabalha com clientes
+
 
 @router.get("", response_model=list[schemas.ClienteOut])
-def listar(
-    q: Optional[str] = None,
-    db: Session = Depends(database.get_db),
-    _user: models.Usuario = Depends(get_current_user),
-):
+def listar(q: Optional[str] = None, db: Session = Depends(database.get_db), _user: models.Usuario = Depends(comercial)):
     query = db.query(models.Cliente)
     if q:
         termo = f"%{q}%"
-        query = query.filter(
-            or_(
-                models.Cliente.nome.ilike(termo),
-                models.Cliente.documento.ilike(termo),
-                models.Cliente.email.ilike(termo),
-                models.Cliente.telefone.ilike(termo),
-            )
-        )
+        query = query.filter(or_(models.Cliente.nome.ilike(termo), models.Cliente.documento.ilike(termo),
+                                 models.Cliente.email.ilike(termo), models.Cliente.telefone.ilike(termo)))
     return query.order_by(models.Cliente.nome).all()
 
 
 @router.get("/{id}", response_model=schemas.ClienteOut)
-def obter(id: str, db: Session = Depends(database.get_db), _user: models.Usuario = Depends(get_current_user)):
+def obter(id: str, db: Session = Depends(database.get_db), _user: models.Usuario = Depends(comercial)):
     cliente = db.query(models.Cliente).filter(models.Cliente.id == id).first()
     if not cliente:
         raise HTTPException(status_code=404, detail="Cliente não encontrado.")
@@ -37,7 +33,7 @@ def obter(id: str, db: Session = Depends(database.get_db), _user: models.Usuario
 
 
 @router.post("", response_model=schemas.ClienteOut, status_code=201)
-def criar(payload: schemas.ClienteCreate, db: Session = Depends(database.get_db), _user: models.Usuario = Depends(get_current_user)):
+def criar(payload: schemas.ClienteCreate, db: Session = Depends(database.get_db), _user: models.Usuario = Depends(comercial)):
     cliente = models.Cliente(**payload.model_dump())
     db.add(cliente)
     db.commit()
@@ -46,7 +42,8 @@ def criar(payload: schemas.ClienteCreate, db: Session = Depends(database.get_db)
 
 
 @router.put("/{id}", response_model=schemas.ClienteOut)
-def atualizar(id: str, payload: schemas.ClienteUpdate, db: Session = Depends(database.get_db), _user: models.Usuario = Depends(get_current_user)):
+def atualizar(id: str, payload: schemas.ClienteUpdate, db: Session = Depends(database.get_db),
+              _user: models.Usuario = Depends(comercial)):
     cliente = db.query(models.Cliente).filter(models.Cliente.id == id).first()
     if not cliente:
         raise HTTPException(status_code=404, detail="Cliente não encontrado.")
@@ -58,13 +55,14 @@ def atualizar(id: str, payload: schemas.ClienteUpdate, db: Session = Depends(dat
 
 
 @router.delete("/{id}")
-def eliminar(id: str, db: Session = Depends(database.get_db), _user: models.Usuario = Depends(get_current_user)):
+def eliminar(id: str, db: Session = Depends(database.get_db), _user: models.Usuario = Depends(exige(models.ADMIN))):
     cliente = db.query(models.Cliente).filter(models.Cliente.id == id).first()
     if not cliente:
         raise HTTPException(status_code=404, detail="Cliente não encontrado.")
-    ligados = db.query(models.Aluguer).filter(models.Aluguer.cliente_id == id).count()
+    ligados = (db.query(models.Proposta).filter(models.Proposta.cliente_id == id).count()
+               + db.query(models.Venda).filter(models.Venda.cliente_id == id).count())
     if ligados:
-        raise HTTPException(status_code=400, detail=f"Não é possível eliminar: existem {ligados} aluguer(es) ligados a este cliente.")
+        raise HTTPException(status_code=400, detail="Não é possível eliminar: o cliente tem propostas ou compras registadas.")
     db.delete(cliente)
     db.commit()
     return {"ok": True, "id": id}

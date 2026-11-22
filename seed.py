@@ -1,7 +1,9 @@
-"""Dados iniciais do Rent-a-Car.
+"""Dados iniciais do Stand Automóvel.
 
-Corre automaticamente no arranque da API (idempotente): só cria os dados
-se a base de dados estiver vazia.
+Corre no arranque da API e é idempotente:
+- os utilizadores antigos com perfil «funcionario» (do rent-a-car) passam a «vendedor»;
+- cria os utilizadores de demonstração (um por perfil) que ainda não existam;
+- cria viaturas, clientes, propostas e vendas de demonstração só se ainda não houver viaturas.
 """
 from datetime import datetime, timedelta
 
@@ -9,137 +11,96 @@ from sqlalchemy.orm import Session
 
 import models
 from auth import hash_password
+from numeracao import proximo_numero
+
+UTILIZADORES = [
+    ("Administrador", "admin@stand.ao", "admin123", models.ADMIN),
+    ("Vendedor", "vendedor@stand.ao", "vendedor123", models.VENDEDOR),
+    ("Gestor de Stock", "stock@stand.ao", "stock123", models.STOCK),
+]
 
 
-def _ja_existe(db: Session) -> bool:
-    return db.query(models.Usuario).count() > 0
+def _utilizadores(db: Session) -> dict[str, models.Usuario]:
+    db.query(models.Usuario).filter(models.Usuario.perfil == "funcionario").update({"perfil": models.VENDEDOR})
+    db.commit()
+    por_perfil = {}
+    for nome, email, senha, perfil in UTILIZADORES:
+        u = db.query(models.Usuario).filter(models.Usuario.email == email).first()
+        if u is None:
+            u = models.Usuario(nome=nome, email=email, hashed_password=hash_password(senha), perfil=perfil)
+            db.add(u)
+            db.commit()
+        por_perfil[perfil] = u
+    return por_perfil
 
 
 def seed(db: Session) -> None:
-    if _ja_existe(db):
+    u = _utilizadores(db)
+    if db.query(models.Viatura).count() > 0:
         return
 
-    # ---------- Utilizadores ----------
-    admin = models.Usuario(
-        nome="Administrador",
-        email="admin@rentacar.ao",
-        hashed_password=hash_password("admin123"),
-        perfil="admin",
-    )
-    funcionario = models.Usuario(
-        nome="Funcionário",
-        email="funcionario@rentacar.ao",
-        hashed_password=hash_password("funcionario123"),
-        perfil="funcionario",
-    )
-    db.add_all([admin, funcionario])
+    hoje = datetime.now()
+    dias = lambda n: hoje - timedelta(days=n)  # noqa: E731
+
+    def viatura(marca, modelo, ano, matricula, chassis, cor, comb, trans, km, compra, venda, estado, entrada, custos):
+        v = models.Viatura(marca=marca, modelo=modelo, ano=ano, matricula=matricula, chassis=chassis, cor=cor,
+                           combustivel=comb, transmissao=trans, quilometragem=km, preco_compra=compra,
+                           preco_venda=venda, estado=estado, data_entrada=dias(entrada), registado_por_id=u[models.STOCK].id)
+        v.custos = [models.CustoViatura(tipo=t, descricao=d, valor=val, data=dias(entrada - 2 - i),
+                                        registado_por_id=u[models.STOCK].id)
+                    for i, (t, d, val) in enumerate(custos)]
+        db.add(v)
+        return v
+
+    hilux = viatura("Toyota", "Hilux 2.4 D-4D", 2021, "LD-21-45-AB", "AHTFR22G106012345", "Branco", "Diesel", "Manual", 58000,
+                    14_500_000, 21_900_000, "Disponível", 40,
+                    [("Desalfandegamento", "Direitos e taxas aduaneiras", 2_350_000), ("Transporte", "Porto de Luanda → stand", 180_000),
+                     ("Manutenção", "Revisão completa e pneus", 420_000)])
+    corolla = viatura("Toyota", "Corolla 1.8", 2020, "LD-55-12-CD", "JTDBR32E720045678", "Cinzento", "Gasolina", "Automática", 72000,
+                      8_200_000, 12_800_000, "Disponível", 30,
+                      [("Desalfandegamento", "Direitos e taxas aduaneiras", 1_400_000), ("Reparação", "Para-choques e pintura", 350_000)])
+    viatura("Hyundai", "Tucson 2.0", 2022, None, "KMHJ381ABNU123456", "Preto", "Gasolina", "Automática", 31000,
+            13_900_000, None, "Em Preparação", 12,
+            [("Desalfandegamento", "Direitos e taxas aduaneiras", 2_200_000), ("Documentação", "Matrícula e livrete", 95_000)])
+    viatura("Kia", "Sportage 1.6", 2021, None, "U5YPG81ABML987654", "Vermelho", "Gasolina", "Automática", 45000,
+            11_300_000, None, "Em Trânsito", 3, [])
+    pajero = viatura("Mitsubishi", "Pajero Sport 2.5", 2019, "LD-08-77-EF", "MMBGRKH40KF001122", "Prata", "Diesel", "Automática", 98000,
+                     10_600_000, 15_500_000, "Disponível", 75,
+                     [("Desalfandegamento", "Direitos e taxas aduaneiras", 1_900_000), ("Reparação", "Embraiagem", 610_000)])
+    rav4 = viatura("Toyota", "RAV4 2.0", 2020, "LD-33-90-GH", "JTMBFREV10D123987", "Azul", "Gasolina", "Automática", 64000,
+                   12_100_000, 17_400_000, "Disponível", 60,
+                   [("Desalfandegamento", "Direitos e taxas aduaneiras", 2_050_000), ("Manutenção", "Revisão", 260_000)])
     db.commit()
 
-    # ---------- Veículos ----------
-    veiculos = [
-        models.Veiculo(
-            matricula="LD-01-AA", marca="Toyota", modelo="Corolla", ano=2022,
-            categoria="Sedan", combustivel="Gasolina", transmissao="Automática",
-            lugares=5, preco_dia=45000, estado="Disponível",
-        ),
-        models.Veiculo(
-            matricula="LD-02-BB", marca="Toyota", modelo="Hilux", ano=2021,
-            categoria="Pickup", combustivel="Diesel", transmissao="Manual",
-            lugares=5, preco_dia=75000, estado="Disponível",
-        ),
-        models.Veiculo(
-            matricula="LD-03-CC", marca="Hyundai", modelo="i10", ano=2023,
-            categoria="Económico", combustivel="Gasolina", transmissao="Manual",
-            lugares=4, preco_dia=30000, estado="Disponível",
-        ),
-        models.Veiculo(
-            matricula="LD-04-DD", marca="Mitsubishi", modelo="Pajero", ano=2020,
-            categoria="SUV", combustivel="Diesel", transmissao="Automática",
-            lugares=7, preco_dia=90000, estado="Manutenção",
-        ),
-        models.Veiculo(
-            matricula="LD-05-EE", marca="Kia", modelo="Sportage", ano=2022,
-            categoria="SUV", combustivel="Gasolina", transmissao="Automática",
-            lugares=5, preco_dia=65000, estado="Disponível",
-        ),
-    ]
-    db.add_all(veiculos)
-    db.commit()
-
-    # ---------- Clientes ----------
-    clientes = [
-        models.Cliente(
-            nome="João Manuel", documento="004512345LA041", email="joao.manuel@email.ao",
-            telefone="+244 923 111 222", endereco="Luanda, Talatona",
-            carta_conducao="CD-123456", validade_carta="2027-05-10",
-        ),
-        models.Cliente(
-            nome="Maria Fernandes", documento="003298765LA042", email="maria.fernandes@email.ao",
-            telefone="+244 924 333 444", endereco="Luanda, Miramar",
-            carta_conducao="CD-654321", validade_carta="2026-11-20",
-        ),
-        models.Cliente(
-            nome="Carlos Domingos", documento="002134567LA043", email="carlos.domingos@email.ao",
-            telefone="+244 925 555 666", endereco="Benguela, Centro",
-            carta_conducao="CD-112233", validade_carta="2028-02-15",
-        ),
-    ]
+    clientes = [models.Cliente(nome=n, documento=d, telefone=t, email=e, endereco=a) for n, d, t, e, a in [
+        ("João Manuel Fernandes", "004512398LA041", "923 456 789", "joao.fernandes@email.ao", "Talatona, Luanda"),
+        ("Maria da Conceição Neto", "002345671LA032", "912 345 678", "maria.neto@email.ao", "Maianga, Luanda"),
+        ("Construções Kianda, Lda", "5417893210", "222 334 455", "geral@kianda.ao", "Viana, Luanda"),
+    ]]
     db.add_all(clientes)
     db.commit()
 
-    # ---------- Alugueres ----------
-    hoje = datetime.now()
-    alugueres = [
-        models.Aluguer(
-            numero="ALG-0001", cliente_id=clientes[0].id, veiculo_id=veiculos[0].id,
-            data_inicio=hoje - timedelta(days=3), data_fim=hoje + timedelta(days=2),
-            valor_diaria=45000, dias=5, total=225000, estado="Ativo",
-            observacoes="Aluguer em curso.",
-        ),
-        models.Aluguer(
-            numero="ALG-0002", cliente_id=clientes[1].id, veiculo_id=veiculos[1].id,
-            data_inicio=hoje + timedelta(days=5), data_fim=hoje + timedelta(days=10),
-            valor_diaria=75000, dias=5, total=375000, estado="Reservado",
-        ),
-        models.Aluguer(
-            numero="ALG-0003", cliente_id=clientes[2].id, veiculo_id=veiculos[2].id,
-            data_inicio=hoje - timedelta(days=15), data_fim=hoje - timedelta(days=12),
-            valor_diaria=30000, dias=3, total=90000, estado="Concluído",
-        ),
-    ]
-    db.add_all(alugueres)
-    db.commit()
+    vendedor = u[models.VENDEDOR]
 
-    # O veículo do aluguer ativo fica marcado como alugado
-    veiculos[0].estado = "Alugado"
+    def proposta(v, c, valor, estado, dias_atras, forma="Transferência bancária"):
+        p = models.Proposta(numero=proximo_numero(db, models.Proposta, "PR"), viatura_id=v.id, cliente_id=c.id,
+                            vendedor_id=vendedor.id, valor_proposto=valor, forma_pagamento=forma, estado=estado,
+                            data=dias(dias_atras))
+        db.add(p)
+        db.commit()
+        return p
 
-    # ---------- Pagamentos ----------
-    pagamentos = [
-        models.Pagamento(
-            aluguer_id=alugueres[0].id, valor=100000, metodo="Transferência",
-            estado="Pago", data=hoje - timedelta(days=3),
-        ),
-        models.Pagamento(
-            aluguer_id=alugueres[1].id, valor=100000, metodo="Multicaixa",
-            estado="Pago", data=hoje - timedelta(days=1),
-        ),
-        models.Pagamento(
-            aluguer_id=alugueres[2].id, valor=90000, metodo="Numerário",
-            estado="Pago", data=hoje - timedelta(days=15),
-        ),
-    ]
-    db.add_all(pagamentos)
-    db.commit()
+    def vender(v, c, preco, forma, dias_atras, p=None):
+        db.add(models.Venda(numero=proximo_numero(db, models.Venda, "VD"), viatura_id=v.id, cliente_id=c.id,
+                            vendedor_id=vendedor.id, proposta_id=p.id if p else None, preco_venda=preco,
+                            forma_pagamento=forma, data=dias(dias_atras)))
+        v.estado = "Vendido"
+        if p:
+            p.estado = "Convertida"
+        db.commit()
 
-    print("Seed concluído: 2 utilizadores, 5 veículos, 3 clientes, 3 alugueres, 3 pagamentos.")
-
-
-if __name__ == "__main__":
-    import database
-
-    models.Base.metadata.create_all(bind=database.engine)
-    db = database.SessionLocal()
-    try:
-        seed(db)
-    finally:
-        db.close()
+    vender(pajero, clientes[2], 15_200_000, "Transferência bancária", 20,
+           proposta(pajero, clientes[2], 15_200_000, "Aceite", 24))
+    vender(rav4, clientes[1], 17_400_000, "Multicaixa / TPA", 5)
+    proposta(hilux, clientes[0], 21_000_000, "Pendente", 2)
+    proposta(corolla, clientes[1], 12_500_000, "Pendente", 1, "Numerário")

@@ -1,13 +1,17 @@
+import os
 from datetime import datetime, timedelta, timezone
 from typing import Optional
-from jose import JWTError, jwt
+
+import bcrypt
 from fastapi import Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordBearer
+from jose import JWTError, jwt
 from sqlalchemy.orm import Session
-import bcrypt
-import models, database
 
-SECRET_KEY = "rentacar_secret_key_change_me_in_production"
+import database
+import models
+
+SECRET_KEY = os.environ.get("SECRET_KEY", "rentacar_secret_key_change_me_in_production")
 ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_MINUTES = 60 * 24  # 1 dia
 
@@ -55,3 +59,14 @@ def get_current_user(
     if user is None or not user.ativo:
         raise credentials_exception
     return user
+
+
+def exige(*perfis: str):
+    """Dependência: só deixa passar os perfis indicados (ex.: exige("admin", "stock"))."""
+
+    def verificar(user: models.Usuario = Depends(get_current_user)) -> models.Usuario:
+        if user.perfil not in perfis:
+            raise HTTPException(status_code=403, detail="Não tem permissão para esta operação.")
+        return user
+
+    return verificar
