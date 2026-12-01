@@ -8,6 +8,7 @@ import database
 import models
 import schemas
 import visibilidade as vis
+from auth import cliente_opcional
 from site_config import config_site
 
 router = APIRouter(prefix="/publico", tags=["site público"])
@@ -59,11 +60,16 @@ def viatura(id: str, db: Session = Depends(database.get_db)):
 
 
 @router.post("/contacto", status_code=201, summary="Mensagem do site (contacto, viatura, compramos, intermediação)")
-def contacto(payload: schemas.PedidoIn, db: Session = Depends(database.get_db)):
+def contacto(payload: schemas.PedidoIn, db: Session = Depends(database.get_db),
+             cliente: Optional[models.Cliente] = Depends(cliente_opcional)):
+    # cliente com sessão: os contactos vêm da conta e o pedido fica na sua área
+    if cliente is not None:
+        payload.telefone = payload.telefone or cliente.telefone
+        payload.email = payload.email or cliente.email
     if not (payload.telefone or payload.email):
         raise HTTPException(status_code=422, detail="Indique um telefone ou um email para o contactarmos.")
     if payload.viatura_id and not db.get(models.Viatura, payload.viatura_id):
         payload.viatura_id = None
-    db.add(models.PedidoContacto(**payload.model_dump()))
+    db.add(models.PedidoContacto(**payload.model_dump(), cliente_id=cliente.id if cliente else None))
     db.commit()
     return {"ok": True, "mensagem": "Recebemos o seu pedido. Entraremos em contacto brevemente."}

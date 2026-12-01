@@ -120,6 +120,16 @@ class Cliente(Base):
     carta_conducao = Column(String, nullable=True)
     validade_carta = Column(String, nullable=True)
     data_criacao = Column(DateTime, default=agora)
+    # Área do cliente: acesso com e-mail e senha (criado pelo próprio no site ou dado pelo stand)
+    hashed_password = Column(String, nullable=True)
+    conta_ativa = Column(Boolean, default=True)
+    registo_online = Column(Boolean, default=False)   # True = registou-se sozinho no site
+    ultimo_acesso = Column(DateTime, nullable=True)
+
+    @property
+    def tem_conta(self) -> bool:
+        """Pode entrar na área do cliente (tem senha e o acesso não foi retirado)."""
+        return bool(self.hashed_password) and self.conta_ativa is not False
 
 
 class Proposta(Base):
@@ -213,6 +223,7 @@ class PedidoContacto(Base):
     mensagem = Column(String, nullable=True)
     viatura_id = Column(String, ForeignKey("viaturas.id", ondelete="SET NULL"), nullable=True)
     dados_viatura = Column(String, nullable=True)   # «compramos»: marca, modelo, ano, km do carro do cliente
+    cliente_id = Column(String, ForeignKey("clientes.id", ondelete="SET NULL"), nullable=True)  # se enviado com sessão
     tratado = Column(Boolean, default=False)
     data = Column(DateTime, default=agora)
 
