@@ -1,13 +1,12 @@
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy import func, or_
+from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 import database
 import models
 import schemas
-from auth import hash_password
 from permissoes import Acesso, requer
 
 router = APIRouter(prefix="/clientes", tags=["clientes"])
@@ -69,37 +68,3 @@ def eliminar(id: str, db: Session = Depends(database.get_db), _a: Acesso = Depen
     db.delete(cliente)
     db.commit()
     return {"ok": True, "id": id}
-
-
-# ---------- Acesso à área do cliente (dado pelo stand) ----------
-
-@router.put("/{id}/acesso", response_model=schemas.ClienteOut, summary="Dar ou repor o acesso do cliente ao site")
-def dar_acesso(id: str, payload: schemas.ClienteAcesso, db: Session = Depends(database.get_db),
-               _a: Acesso = Depends(gerir)):
-    cliente = db.query(models.Cliente).filter(models.Cliente.id == id).first()
-    if not cliente:
-        raise HTTPException(status_code=404, detail="Cliente não encontrado.")
-    if not (cliente.email or "").strip():
-        raise HTTPException(status_code=422, detail="Indique primeiro o e-mail do cliente: é com ele que entra no site.")
-    outro = (db.query(models.Cliente)
-             .filter(func.lower(models.Cliente.email) == cliente.email.strip().lower(), models.Cliente.id != cliente.id,
-                     models.Cliente.hashed_password.isnot(None)).first())
-    if outro:
-        raise HTTPException(status_code=409, detail=f"O e-mail {cliente.email} já tem conta noutro cliente ({outro.nome}).")
-    cliente.email = cliente.email.strip().lower()
-    cliente.hashed_password = hash_password(payload.password)
-    cliente.conta_ativa = True
-    db.commit()
-    db.refresh(cliente)
-    return cliente
-
-
-@router.delete("/{id}/acesso", response_model=schemas.ClienteOut, summary="Retirar o acesso do cliente ao site")
-def retirar_acesso(id: str, db: Session = Depends(database.get_db), _a: Acesso = Depends(gerir)):
-    cliente = db.query(models.Cliente).filter(models.Cliente.id == id).first()
-    if not cliente:
-        raise HTTPException(status_code=404, detail="Cliente não encontrado.")
-    cliente.conta_ativa = False
-    db.commit()
-    db.refresh(cliente)
-    return cliente

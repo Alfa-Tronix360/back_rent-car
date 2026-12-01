@@ -127,59 +127,6 @@ class ClienteOut(ClienteBase):
     model_config = ConfigDict(from_attributes=True)
     id: str
     data_criacao: datetime
-    tem_conta: bool = False          # tem acesso à área do cliente
-    registo_online: Optional[bool] = False
-    ultimo_acesso: Optional[datetime] = None
-
-
-class ClienteAcesso(BaseModel):
-    """O stand dá (ou repõe) o acesso de um cliente à área do cliente."""
-    password: str = Field(min_length=8, max_length=128)
-
-
-# ---------- Área do cliente (site) ----------
-
-class ClienteRegisto(BaseModel):
-    nome: str = Field(min_length=2, max_length=120)
-    email: EmailStr
-    telefone: str = Field(min_length=6, max_length=40)
-    documento: Optional[str] = Field(None, max_length=40)
-    password: str = Field(min_length=8, max_length=128)
-
-
-class ClienteEntrar(BaseModel):
-    email: EmailStr
-    password: str
-
-
-class ClienteDados(BaseModel):
-    """O que o cliente pode alterar nos seus dados (o e-mail identifica a conta e não muda aqui)."""
-    nome: str = Field(min_length=2, max_length=120)
-    telefone: Optional[str] = Field(None, max_length=40)
-    documento: Optional[str] = Field(None, max_length=40)
-    endereco: Optional[str] = Field(None, max_length=200)
-
-
-class ClienteSenha(BaseModel):
-    senha_actual: str
-    nova_senha: str = Field(min_length=8, max_length=128)
-
-
-class ClientePerfil(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-    id: str
-    nome: str
-    email: Optional[str] = None
-    telefone: Optional[str] = None
-    documento: Optional[str] = None
-    endereco: Optional[str] = None
-    data_criacao: Optional[datetime] = None
-
-
-class ClienteSessao(BaseModel):
-    access_token: str
-    token_type: str = "bearer"
-    cliente: ClientePerfil
 
 
 # ---------- Propostas e vendas ----------

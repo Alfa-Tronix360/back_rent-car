@@ -61,46 +61,6 @@ def get_current_user(
     return user
 
 
-# ---------- Área do cliente ----------
-# Os clientes têm sessão própria: o token leva "sub" = "cliente:<id>" e "tipo" = "cliente". Não serve nas
-# rotas da equipa (get_current_user procura um utilizador por e-mail) e o token da equipa não serve aqui.
-PREFIXO_CLIENTE = "cliente:"
-
-
-def token_cliente(cliente: models.Cliente) -> str:
-    return create_access_token({"sub": f"{PREFIXO_CLIENTE}{cliente.id}", "tipo": "cliente"})
-
-
-def _cliente_do_token(token: Optional[str], db: Session) -> Optional[models.Cliente]:
-    if not token:
-        return None
-    try:
-        payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
-    except JWTError:
-        return None
-    sub = payload.get("sub") or ""
-    if payload.get("tipo") != "cliente" or not sub.startswith(PREFIXO_CLIENTE):
-        return None
-    cliente = db.get(models.Cliente, sub[len(PREFIXO_CLIENTE):])
-    if cliente is None or not cliente.hashed_password or cliente.conta_ativa is False:
-        return None
-    return cliente
-
-
-def cliente_actual(token: str = Depends(oauth2_scheme), db: Session = Depends(database.get_db)) -> models.Cliente:
-    cliente = _cliente_do_token(token, db)
-    if cliente is None:
-        raise HTTPException(status_code=401, detail="Sessão inválida ou expirada. Entre novamente na sua conta.",
-                            headers={"WWW-Authenticate": "Bearer"})
-    return cliente
-
-
-def cliente_opcional(token: str = Depends(oauth2_scheme),
-                     db: Session = Depends(database.get_db)) -> Optional[models.Cliente]:
-    """Cliente com sessão, se houver (ex.: pedido de contacto enviado por um cliente registado)."""
-    return _cliente_do_token(token, db)
-
-
 def exige(*perfis: str):
     """Dependência: só deixa passar os perfis indicados (ex.: exige("admin", "stock"))."""
 

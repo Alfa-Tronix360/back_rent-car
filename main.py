@@ -7,17 +7,13 @@ from fastapi.middleware.cors import CORSMiddleware
 
 import database, models, permissoes  # noqa: F401  (permissoes regista a tabela permissoes_perfil)
 from seed import seed
-from migracoes import garantir_colunas
-from routers import (
-    auth_router, viaturas, clientes, conta, propostas, vendas, utilizadores, dashboard, matriz, publico, site,
-)
+from routers import auth_router, viaturas, clientes, propostas, vendas, utilizadores, dashboard, matriz, publico, site
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # Cria as tabelas que faltam e popula com dados iniciais (se estiverem vazias)
     models.Base.metadata.create_all(bind=database.engine)
-    garantir_colunas()  # colunas novas em tabelas que já existiam (ex.: área do cliente)
     db = database.SessionLocal()
     try:
         seed(db)
@@ -52,7 +48,6 @@ app.add_middleware(
 app.include_router(auth_router.router)
 app.include_router(viaturas.router)
 app.include_router(clientes.router)
-app.include_router(conta.router)
 app.include_router(propostas.router)
 app.include_router(vendas.router)
 app.include_router(utilizadores.router)
